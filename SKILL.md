@@ -1,7 +1,23 @@
 ---
 name: product-auto-verify
-description: 产品自动化校验与修复（六阶段闭环）。对小程序/前端/Python 项目自动执行：功能校验 → 缺陷诊断 → 优劣势评估 → 改进方案生成 → 受控修复（沙箱备份+权限分级）→ 回归验证。触发词：自动化校验、自动测bug、自动修复、产品体检、质量闭环、改进优化方案、绿了不等于对了、回归验证、pav。
+display_name: 产品自动化校验与修复
+display_name_en: Product Auto Verify
+description: "产品自动化校验与修复（六阶段闭环）。给一个项目路径，自动执行：感知扫描 → 缺陷诊断 → 优劣势评估 → 改进方案生成 → 受控修复（沙箱备份+权限分级）→ 回归验证，一条命令可跑十轮深度优化。覆盖功能正确性（死链、缺页面、缺组件、事件处理器缺失、API 拼写）、UI 完善层（破图、加载框卡死、请求无失败回调、白屏页、空样式）、安全与稳定（密钥硬编码、明文 http、本地地址硬编码）、可维护性（超长文件/函数热点、重复代码）。核心铁边界：断言变更禁止自动、绿了不等于对了（证据匹配）、同一问题最多 3 次尝试后交接。触发词：自动化校验、自动测bug、自动修复、产品体检、质量闭环、改进优化方案、回归验证、十轮优化、pav。"
+description_zh: "六阶段闭环（感知→诊断→评估→规划→执行→验证）+ 十轮深度优化：自动查功能与 UI 缺陷、按权限分级修复、评估优劣势、产出带质量分趋势的优化报告；所有改动先沙箱备份可回滚，断言类变更永不自动改。"
+description_en: "Six-stage closed-loop product verification and repair for mini programs and web frontends: sense, diagnose, evaluate, plan, fix under permission tiers, verify. Ships a 10-round deep-optimization mode with per-round quality scoring. Every automated edit is sandbox-backed and rollbackable; test-assertion changes are never automated (hard boundary), and green is not treated as correct without evidence matching."
 version: 1.1.1
+author: "张勇鑫"
+license: MIT
+category: 开发工具
+tags: 自动化测试, 代码质量, 缺陷修复, 回归验证, 小程序
+examples_zh:
+  - "用 pav 给我的小程序做一次产品体检"
+  - "帮我对这个项目跑十轮自动化校验修复优化"
+  - "校验一下这个项目，把能自动修的 bug 修掉，剩下的给我方案"
+examples_en:
+  - "Run a product health check on my mini program with pav."
+  - "Run 10 rounds of automated verification and repair on this project."
+  - "Verify this project, auto-fix what is safe, and give me a plan for the rest."
 ---
 
 # 产品自动化校验与修复（Product Auto Verify，内部代号 pav）

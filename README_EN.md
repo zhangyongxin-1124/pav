@@ -1,0 +1,84 @@
+# Product Auto Verify (pav)
+
+> Give it a project path; get back an evidence-backed verification report, permission-tiered repairs, and a regression-verified closed loop.
+
+A zero-dependency Python CLI (Python 3.8+) designed to be driven by an AI agent or run by hand in a terminal. Built for WeChat Mini Programs and web frontends, and usable on any JS/TS/HTML/CSS project tree.
+
+## The problem it solves
+
+"AI fixed the bugs" usually means "the tests turned green". Those are not the same thing. pav keeps the difference visible:
+
+- every issue carries a stable code (`PAV-F-001` …), a severity, a permission tier, and evidence;
+- every automated edit is backed up to a sandbox first and recorded in a fix log;
+- after a repair, the tool re-scans and matches each vanished issue against an actual file change — **a disappeared issue without a corresponding edit is flagged as suspicious, not counted as fixed**;
+- a file that shrinks by more than 30% during repair triggers a "green by deleting code" warning.
+
+## Six-stage closed loop
+
+| Stage | Command | Output |
+|---|---|---|
+| ① Sense | `pav sense` | Issue list (code / severity / tier / evidence) |
+| ② Diagnose | `pav diagnose` | Clustered severity counts + health verdict |
+| ③ Evaluate | `pav evaluate` | Strengths / weaknesses, each with evidence and impact |
+| ④ Plan | `pav plan` | Actionable task list: basis, action, verification, rollback condition |
+| ⑤ Fix | `pav fix --auto` | L0 auto-applied (sandboxed); L1 emits patches only; L2 plan only |
+| ⑥ Verify | `pav verify` | Fix confirmation + suspicious list + file-shrink guard |
+
+One command runs all six for up to 10 rounds:
+
+```bash
+python scripts/pav.py optimize --project /path/to/project
+```
+
+## Permission tiers (hard boundaries, enforced in code)
+
+| Tier | Meaning | Automation policy |
+|---|---|---|
+| L0 | Low risk (console.log cleanup, clear API typo fix) | Sandbox backup → auto apply → regression verify → human review afterwards |
+| L0m | Medium-risk whitelist (missing page/component placeholders, http→https) | Auto only with `--auto-level medium` (default for `optimize`), still sandboxed |
+| L1 | Other medium risk (secret externalization, localhost config) | Unified diff written to `.pav/patches/`, human approval required |
+| L2 | High risk (splitting 700-line files, refactors, UI interaction fixes) | Plan only, no code changes |
+| L3 | Forbidden (test assertions, expectation changes, deleting cases, data model) | Refused. Human-authored only, with a requirement citation |
+
+Additional limits: max **3** attempts per issue, then a handover report stating what was tried and where it stalled. Full run artifacts land in `<project>/.pav/` (sense, diagnose, evaluate, plan, fix log, backups, patches, reports, per-round quality score history).
+
+## What it scans
+
+- **Functional**: dead navigation targets, pages declared but missing, components referenced but missing, `bindtap` handlers that don't exist, `wx.*` API typos.
+- **UI completeness**: broken image paths, `<image>` without `src`, `showLoading` without `hideLoading`, `wx.request` without failure callback, empty page styles, white-screen pages, runaway `!important`.
+- **Security and portability**: hardcoded secrets, plain `http://` endpoints, hardcoded localhost addresses (a local pass is not a production pass).
+- **Maintainability**: oversized files and high-complexity functions (change hotspots), cross-file duplication, loose equality.
+
+## Encoding and file filtering (v1.1.1)
+
+Source files are read as `utf-8-sig → utf-8 → gbk → utf-16`. The BOM-first order matters: a BOM file also decodes "successfully" as plain `utf-8`, leaving `\ufeff` in the string and making `json.loads` fail — which produced false red lines in earlier versions. Any leftover BOM is stripped, and JSON parse failures caused by a BOM are retried once before being reported.
+
+Temporary and tooling artifacts (`~$*`, `*.tmp`, `*.bak`, `*.swp`, `desktop.ini`, `thumbs.db`, `.ds_store`) and directories such as `node_modules`, `dist`, `__pycache__`, `__MACOSX` never enter the quality gate. Noise is not a finding.
+
+## Quick start
+
+```bash
+git clone https://github.com/zhangyongxin-1124/pav.git
+python pav/scripts/pav.py optimize --project D:/my-miniprogram
+
+# or stage by stage
+python pav/scripts/pav.py sense --project D:/my-miniprogram
+python pav/scripts/pav.py plan  --project D:/my-miniprogram --out 改进优化方案.md
+python pav/scripts/pav.py verify --project D:/my-miniprogram
+```
+
+Self-test (builds a throwaway fixture with 10 known defect classes, repairs them, and asserts the guards hold):
+
+```bash
+python pav/scripts/pav.py selftest
+```
+
+## Honest limitations
+
+1. **Static analysis is not runtime testing.** Interaction flows, network failures, and device-specific rendering still need manual or device testing.
+2. **Rules are heuristic.** A typo suggestion is an approximation, not a compiler: L0 typo fixes require a similarity threshold and are still meant to be reviewed.
+3. **The tool never claims success on unverifiable changes.** If the evidence isn't there, the issue stays open.
+
+## License
+
+MIT © 张勇鑫 (Yongxin Zhang)

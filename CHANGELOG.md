@@ -11,6 +11,7 @@
 - JSON 解析失败且文本以 BOM 开头时自动剥除重试一次，仍失败才计入 PAV-F-001
 - `load_json` 改用 `utf-8-sig`，同时兼容有/无 BOM 的状态文件
 - selftest 增加三类回归 fixture 与断言：UTF-8-BOM 的合法 JSON 不得报红、`~$`/`.bak` 临时文件不得进入扫描、UTF-16 JSON 必须能正确回读
+- **可上架打包支持**：`scripts/package.py`（单层顶层目录、层级≤2、UTF-8 中文名、可复现构建、回读校验）；`_check_docs.py`（frontmatter 必填字段 + 版本三处一致 + 文档命令与代码行为一致性，支持 `--zip` 校验包内文档）；SKILL.md 补齐市场必填字段（display_name / display_name_en / description_zh / description_en / author / category）；新增 README_EN.md、使用说明.txt、PROVENANCE.md、icon-512.png
 
 ## v1.1.0 (2026-11-07)
 

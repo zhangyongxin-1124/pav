@@ -5,7 +5,7 @@ display_name_en: Product Auto Verify
 description: "产品自动化校验与修复（六阶段闭环）。给一个项目路径，自动执行：感知扫描 → 缺陷诊断 → 优劣势评估 → 改进方案生成 → 受控修复（沙箱备份+权限分级）→ 回归验证，一条命令可跑十轮深度优化。覆盖功能正确性（死链、缺页面、缺组件、事件处理器缺失、API 拼写）、UI 完善层（破图、加载框卡死、请求无失败回调、白屏页、空样式）、安全与稳定（密钥硬编码、明文 http、本地地址硬编码）、可维护性（超长文件/函数热点、重复代码）。核心铁边界：断言变更禁止自动、绿了不等于对了（证据匹配）、同一问题最多 3 次尝试后交接。触发词：自动化校验、自动测bug、自动修复、产品体检、质量闭环、改进优化方案、回归验证、十轮优化、pav。"
 description_zh: "六阶段闭环（感知→诊断→评估→规划→执行→验证）+ 十轮深度优化：自动查功能与 UI 缺陷、按权限分级修复、评估优劣势、产出带质量分趋势的优化报告；所有改动先沙箱备份可回滚，断言类变更永不自动改。"
 description_en: "Six-stage closed-loop product verification and repair for mini programs and web frontends: sense, diagnose, evaluate, plan, fix under permission tiers, verify. Ships a 10-round deep-optimization mode with per-round quality scoring. Every automated edit is sandbox-backed and rollbackable; test-assertion changes are never automated (hard boundary), and green is not treated as correct without evidence matching."
-version: 1.1.1
+version: 1.1.2
 author: "张勇鑫"
 license: MIT
 category: 开发工具
@@ -27,9 +27,11 @@ examples_en:
 >
 > **v1.1.0 新增：十轮深度优化模式（optimize）**——一条命令全自动跑最多 10 轮「校验→修复→优化」，覆盖功能完善（自动补齐缺失页面/组件占位）、UI 完善层扫描（破图/空 src/加载框卡死/无失败回调/白屏页/空样式/!important 失控）、bug 修复、基于优劣势的逐轮改进，带质量分趋势与收敛判定，产出《十轮优化报告》。
 >
-> **v1.1.1 修复（假红线）**：①编码回读改为**先 utf-8-sig 再 utf-8/gbk/utf-16**——旧顺序下带 BOM 的文件用 utf-8 也能“成功”解码，BOM 留在字符串里导致 `json.loads` 报错，产出 PAV-F-001 假红线；②临时/锁/备份文件（`~$*`、`*.tmp`、`*.bak`、`*.swp`、`desktop.ini` 等）不再计入扫描，并新增 `__MACOSX` 目录忽略；③`ctx["errors"]` 字典按元组解包的错误已彻底修正，禁止再次出现。
+> **v1.1.2 修复（CI 契约 + 假绿治理 + 可回滚）**：①`sense` 退出码恒为 1 的缺陷修复（lambda 元组返回被 `sys.exit` 当错误消息），所有子命令退出码契约 = 0，`sense --json` 真正输出机器可读 JSON；②占位补齐（create_missing_page/component）改标 `provisional`，**不计入确认修复、不算功能完善**，报告单列「待替换」，杜绝空壳页假绿；③`fix --auto` 语义落地——不加 `--auto` 只预演不落码；④新增 `rollback` 子命令一键回滚沙箱备份；⑤attempts key 去掉行号与 verify 多重集口径对齐；⑥开源副本内部术语净化 + `_check_docs.py` 增加可执行契约测试。
 
-**能力来源**：与 `vague-to-product`（交付质量闸门）和 `fuzzy-reverse-flow`（规则/踩坑知识库）配套使用——闸门标准来自 v2p，历史踩坑（如 PIT-0020 本地地址硬编码）通过 rfe 召回注入扫描视野。
+**v1.1.1 修复（假红线）**：①编码回读改为**先 utf-8-sig 再 utf-8/gbk/utf-16**——旧顺序下带 BOM 的文件用 utf-8 也能“成功”解码，BOM 留在字符串里导致 `json.loads` 报错，产出 PAV-F-001 假红线；②临时/锁/备份文件（`~$*`、`*.tmp`、`*.bak`、`*.swp`、`desktop.ini` 等）不再计入扫描，并新增 `__MACOSX` 目录忽略；③`ctx["errors"]` 字典按元组解包的错误已彻底修正，禁止再次出现。
+
+**能力来源**：沉淀自真实项目的踩坑记录与交付质量闸门标准；扫描视野覆盖历史高频坑（如本地地址硬编码：本地测试通过≠线上可用）。
 
 ---
 
@@ -88,7 +90,7 @@ python "<技能目录>/scripts/pav.py" optimize --project <路径> --rounds 5 --
 |---|---|
 | PAV-S-001 | 密钥/凭证硬编码（泄露即事故） |
 | PAV-S-002 | 明文 http（小程序正式版强制 https） |
-| PAV-U-001 | 本地地址硬编码（本地过≠线上可用，历史坑 PIT-0020） |
+| PAV-U-001 | 本地地址硬编码（本地过≠线上可用，历史高频坑） |
 | PAV-M-003/004 | 超长文件/超长高复杂度函数（改动热点） |
 | PAV-M-005/006 | 宽松相等、跨文件重复代码 |
 
@@ -135,7 +137,14 @@ python "<技能目录>/scripts/pav.py" optimize --project <路径> --rounds 5 --
 3. **修复有上限和交接**。同一问题最多 3 次尝试，超限输出交接报告（尝试了什么/卡在哪/建议），不无限循环不静默放弃。
 4. **保留可观测性**。每条修复记录时间、来源问题、备份路径、验证结果。
 
-**沙箱机制**：任何 L0 修改前，原文件复制到 `.pav/backup/<时间戳>/`；回归验证发现异常可整体还原。
+**沙箱机制**：任何 L0 修改前，原文件复制到 `.pav/backup/<时间戳>/`；回归验证发现异常可一键还原——
+```bash
+python "<技能目录>/scripts/pav.py" rollback --project D:/项目路径 --backup <时间戳>   # 还原指定批次
+python "<技能目录>/scripts/pav.py" rollback --project D:/项目路径                      # 默认最近一次
+```
+`rollback` 会还原原文件并移除本批次自动创建的占位文件；`verify` 在发现可疑/骤减时也会打印该回滚命令提示。
+
+**占位补齐的 provisional 语义（P0-2）**：`create_missing_page/create_missing_component` 补出的是空壳占位，verify 将其单列为 `provisional`，**不计入 confirmed fixed、不算功能完善**，十轮报告单列「占位补齐 N 项（待替换）」。只有人工把占位替换为真实实现后，才算真正修复。这是「绿了≠对了」铁边界在自动补齐场景的落地。
 
 ---
 
@@ -178,13 +187,16 @@ Python 3.8+，零第三方依赖。所有命令带 `--project`（项目根目录
 python "<技能目录>/scripts/pav.py" optimize --project D:/项目路径
 
 # 单阶段
-python "<技能目录>/scripts/pav.py" sense    --project D:/项目路径
+python "<技能目录>/scripts/pav.py" sense    --project D:/项目路径              # 退出码恒为 0，CI 可直连
+python "<技能目录>/scripts/pav.py" sense    --project D:/项目路径 --json       # 机器可读 JSON（P1-7）
 python "<技能目录>/scripts/pav.py" diagnose --project D:/项目路径
 python "<技能目录>/scripts/pav.py" evaluate --project D:/项目路径
 python "<技能目录>/scripts/pav.py" plan     --project D:/项目路径 --out 改进优化方案.md
-python "<技能目录>/scripts/pav.py" fix      --project D:/项目路径 --auto --auto-level medium  # L0+中风险自动
-python "<技能目录>/scripts/pav.py" fix      --project D:/项目路径 --task T003    # 指定任务
+python "<技能目录>/scripts/pav.py" fix      --project D:/项目路径              # 不加 --auto = 只预演，不落码（P0-3）
+python "<技能目录>/scripts/pav.py" fix      --project D:/项目路径 --auto --auto-level medium  # 显式确认后 L0+中风险自动
+python "<技能目录>/scripts/pav.py" fix      --project D:/项目路径 --task T003 --auto  # 指定任务并执行
 python "<技能目录>/scripts/pav.py" verify   --project D:/项目路径
+python "<技能目录>/scripts/pav.py" rollback --project D:/项目路径 --backup <时间戳>  # 一键回滚沙箱备份（P1-6）
 
 # 普通闭环（N 轮，默认 low 级别，自动出总报告）
 python "<技能目录>/scripts/pav.py" loop --project D:/项目路径 --rounds 2
@@ -201,16 +213,16 @@ python "<技能目录>/scripts/pav.py" selftest
 4. verify 返回码 2（有可疑/骤减）→ 如实报告可疑项，**不得宣称全部修复成功**。
 5. 用户报告“修复没生效”→ 重跑 optimize，检查 attempts.json 中该问题的尝试记录后再次迭代。
 
-### 与配套技能联动
-- **vague-to-product**：其交付闸门（六道闸门/核查卡）作为人工手测层，pav 静态扫描筛不掉的问题用 `v2p gate redteam` 步骤实际点一遍。
-- **fuzzy-reverse-flow**：推演中预判到的坑（如代理剥头、支付回调域名）用 `rfe pitfall add --pending` 沉淀；pav 扫描出的新型问题模式同样值得沉淀为领域规则。
-- 每次发版前：改代码 → 更新 README/使用说明 → 跑校验 → 组包 → 再校验（用户发版铁律）。
+### 与人工质量闸门联动
+- **交付质量闸门**：静态扫描筛不掉的问题（交互流程、真机表现、网络异常）用人工红队点检实际走一遍。
+- **踩坑知识沉淀**：推演中预判到的坑（如代理剥头、支付回调域名）与 pav 扫描出的新型问题模式，都值得沉淀为可复用的领域规则。
+- 每次发版前：改代码 → 更新 README/使用说明 → 跑校验 → 组包 → 再校验（发版铁律）。
 
 ---
 
 ## 6. 能力边界（诚实声明）
 
-1. **静态扫描 ≠ 运行时测试**。pav 覆盖“静态可判定”问题（死链、缺失文件、拼写、密钥、热点、破图、加载框卡死）；交互流程、网络异常、真机表现必须靠人工手测/真机预览补盲区（v2p gate manual）。
+1. **静态扫描 ≠ 运行时测试**。pav 覆盖“静态可判定”问题（死链、缺失文件、拼写、密钥、热点、破图、加载框卡死）；交互流程、网络异常、真机表现必须靠人工手测/真机预览补盲区。
 2. **微信小程序生态规则更新快**（如基础库 API 变动），wx API 白名单为高频子集，拼写检查对白名单外 API 沉默是正常降级，不是漏报。
 3. 修复上限 3 次、断言类 L3 禁改、证据匹配守卫为硬约束，任何使用者不得要求绕过。
 4. 本技能为本地文件 + Python CLI，无 HTTP 服务/云端 API；MIT 授权自用与内网复用，禁止公开 SaaS 化。

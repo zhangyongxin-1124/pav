@@ -32,7 +32,7 @@ import shutil
 import sys
 import time
 
-VERSION = "1.1.1"
+VERSION = "1.1.2"
 PSEUDO_EXT = (".js", ".ts", ".wxml", ".wxss", ".json", ".html", ".css", ".py", ".vue")
 SKIP_DIRS = {".pav", "node_modules", "miniprogram_npm", ".git", "dist", "unpackage", "__pycache__", ".idea", ".vscode", "__MACOSX"}
 # 临时/锁/备份文件不参与校验（v1.1.1：PowerShell 重定向、Office 锁文件、编辑器备份常带 BOM 或半成品内容，
@@ -189,7 +189,8 @@ def issue(code, severity, level, file, line, msg, evidence="", hint="", fix="non
 
 
 def issue_key(i):
-    return "%s|%s|%s" % (i["code"], i["file"], i["line"])
+    """稳定键：code|file（v1.1.2/P2-12 去掉行号，与 verify 多重集口径对齐；行号只作展示）。"""
+    return "%s|%s" % (i["code"], i["file"])
 
 
 # ---------------------------------------------------------------- 扫描规则（感知层）
@@ -339,7 +340,7 @@ def scan_insecure_http(ctx):
 
 
 def scan_localhost_hardcode(ctx):
-    """PIT-0020：本地地址硬编码，上线后必炸。"""
+    """本地地址硬编码：本地测试通过≠线上可用，上线后必炸。"""
     out = []
     pat = re.compile(r"""['"`](https?://(?:localhost|127\.0\.0\.1)[^'"`\s]*)['"`]""")
     for rel, text in ctx["files"].items():
@@ -348,7 +349,7 @@ def scan_localhost_hardcode(ctx):
         for m in pat.finditer(text):
             line = text[:m.start()].count("\n") + 1
             out.append(issue("PAV-U-001", "red", "L1", rel, line,
-                             "硬编码本地地址（本地测试通过≠线上可用，历史坑 PIT-0020）",
+                             "硬编码本地地址（本地测试通过≠线上可用，历史高频坑）",
                              m.group(1), "提取为环境配置/全局 BASE_URL", fix="patch"))
     return out
 
@@ -998,6 +999,18 @@ def cmd_fix(args):
                 # 补丁类只生成一次，避免每轮重复生成
                 if state.get(issue_key(i), {"n": 0})["n"] == 0:
                     todo.append(i)
+    # v1.1.2/P0-3：--auto 语义落地。命令行未显式 --auto 且未指定 --task → 只预演、不落码。
+    # 内部闭环（run_round）构造的 fa.auto=True，不受此约束。
+    explicit_auto = bool(getattr(args, "auto", False)) or bool(getattr(args, "task", None))
+    if not explicit_auto:
+        print("[fix] 未指定 --auto：预演模式，仅列出计划操作，不修改任何文件（确认请加 --auto）。")
+        if not todo:
+            print("[fix] 当前无可自动修复项（low/medium 白名单内）。")
+        for i in todo:
+            print("  · [%s/%s] %s %s:%s — %s（动作:%s）" % (
+                i["severity"], i["level"], i["code"], i["file"], i["line"], i["msg"], i.get("fix")))
+        print("[fix] 共 %d 项待执行（预演，未落码）。" % len(todo))
+        return 0
     applied, patched, handed = 0, 0, []
     touched = set()
     for i in todo:
@@ -1072,6 +1085,13 @@ def cmd_verify(args):
     ca = Counter((i["code"], i["file"]) for i in issues)
     fixed = ["%s|%s" % k for k in sorted(set(cb) | set(ca)) if ca[k] < cb[k]]
     new = ["%s|%s" % k for k in sorted(set(cb) | set(ca)) if ca[k] > cb[k]]
+    # v1.1.2/P0-2：占位补齐（create_missing_page/component）不是真实修复，单列 provisional。
+    # 问题虽从扫描中消失，但用户看到的是空壳页——不得计入 confirmed fixed，也不得按满分计质量分。
+    PROVISIONAL_FIXES = ("create_missing_page", "create_missing_component")
+    prov_keys = {"%s|%s" % (b["code"], b["file"]) for b in fixlog.get("fixes", [])
+                 if b.get("fix") in PROVISIONAL_FIXES}
+    provisional = [k for k in sorted(fixed) if k in prov_keys]
+    confirmed = [k for k in sorted(fixed) if k not in prov_keys]
     suspicious = []
     for k in sorted(fixed):
         f = k.split("|")[1]
@@ -1091,11 +1111,20 @@ def cmd_verify(args):
             c = read_text(cur)[0] or ""
             if o and c and len(o.splitlines()) >= 50 and (len(o.splitlines()) - len(c.splitlines())) / len(o.splitlines()) > 0.3:
                 shrink.append(f)
-    result = {"time": now(), "fixed": sorted(fixed), "new": sorted(new),
-              "suspicious": suspicious, "shrink": shrink, "verdict": diag["verdict"]}
+    result = {"time": now(), "fixed": sorted(confirmed), "provisional": provisional,
+              "new": sorted(new), "suspicious": suspicious, "shrink": shrink,
+              "verdict": diag["verdict"]}
     save_json(os.path.join(pav_dir(project), "verify.json"), result)
-    print("[verify] 修复确认 %d 项 / 新增 %d 项 / 可疑消失 %d 项 / 骤减文件 %d 个" % (
-        len(fixed), len(new), len(suspicious), len(shrink)))
+    print("[verify] 修复确认 %d 项 / 占位补齐 %d 项（待人工替换真实实现，不计入确认修复）/ 新增 %d 项 / 可疑消失 %d 项 / 骤减文件 %d 个" % (
+        len(confirmed), len(provisional), len(new), len(suspicious), len(shrink)))
+    if provisional:
+        print("[verify] ⚠️ 以下为自动补齐的占位文件，页面/组件仍为空壳，必须人工替换为真实实现：")
+        for k in provisional[:10]:
+            print("   - " + k)
+    if suspicious or shrink:
+        # v1.1.2/P1-6：可疑/骤减时给出一键回滚命令提示
+        print("[verify] ↩️ 如需回滚本次改动：python pav.py rollback --project <项目路径> --backup <时间戳目录名>")
+        print("[verify]    可用备份：.pav/backup/ 下的时间戳目录（'all' = 全部回滚）")
     if suspicious:
         print("[verify] ⚠️ 以下问题消失但对应文件无修复改动记录（绿了≠对了，需人工确认）：")
         for k in suspicious[:10]:
@@ -1104,6 +1133,57 @@ def cmd_verify(args):
         print("[verify] ⚠️ 以下改动文件行数骤降 >30%%，确认不是靠删代码变绿：%s" % ", ".join(shrink))
     print("[verify] 当前判定：%s" % diag["verdict"])
     return 0 if not suspicious and not shrink else 2
+
+
+# ---------------------------------------------------------------- 回滚（v1.1.2 / P1-6）
+
+def cmd_rollback(args):
+    """从沙箱备份还原文件。--backup <时间戳> 指定批次；'all'/省略 = 最近一次。"""
+    project = args.project
+    broot = os.path.join(pav_dir(project), "backup")
+    if not os.path.isdir(broot):
+        print("[rollback] 未找到备份目录：%s（尚无自动修复发生）" % broot)
+        return 1
+    batches = sorted(d for d in os.listdir(broot)
+                     if os.path.isdir(os.path.join(broot, d)))
+    if not batches:
+        print("[rollback] 备份目录为空，无可还原内容。")
+        return 1
+    want = getattr(args, "backup", None)
+    if not want or want == "all":
+        bdir = os.path.join(broot, batches[-1])
+    else:
+        bdir = os.path.join(broot, want)
+        if not os.path.isdir(bdir):
+            print("[rollback] 备份批次不存在：%s\n可用批次：%s" % (want, ", ".join(batches)))
+            return 1
+    # 还原前：删除本批次自动创建的占位文件（create_missing_page/component），避免"还原后仍留空壳"
+    fixlog = load_json(os.path.join(pav_dir(project), "fix-log.json"), {})
+    removed = []
+    for b in fixlog.get("fixes", []):
+        if b.get("backup") != bdir or b.get("fix") not in ("create_missing_page", "create_missing_component"):
+            continue
+        for raw in (b.get("detail") or "").replace("已创建占位: ", "").split(","):
+            rel = raw.strip()
+            if not rel:
+                continue
+            full = os.path.join(project, rel.replace("/", os.sep))
+            if os.path.isfile(full):
+                os.remove(full)
+                removed.append(rel)
+                # 清理可能留下的空目录
+                pdir = os.path.dirname(full)
+                try:
+                    if pdir and not os.listdir(pdir):
+                        os.rmdir(pdir)
+                except OSError:
+                    pass
+    restore_backup(project, bdir)
+    print("[rollback] 已从 %s 还原原文件%s。" % (
+        os.path.relpath(bdir, project),
+        ("，并移除 %d 个自动占位文件" % len(removed)) if removed else ""))
+    print("[rollback] 完成。建议重新运行 sense + verify 确认状态。")
+    return 0
 
 
 # ---------------------------------------------------------------- 报告
@@ -1126,7 +1206,7 @@ def cmd_report(args):
     with open(out, "w", encoding="utf-8") as f:
         f.write("\n".join(md))
     print("[report] 校验报告已生成: %s" % out)
-    return out
+    return 0  # v1.1.2/P0-1 同源：退出码须为整数，返回路径字符串会让 sys.exit(str) 误退出 1
 
 
 # ---------------------------------------------------------------- 六阶段闭环
@@ -1187,7 +1267,8 @@ def run_round(project, rnd, rounds, dry, auto_level="low"):
         len(verify.get("suspicious", []))))
     return {"round": rnd, "time": now(), "score": score, "counts": post_diag["counts"],
             "total": post_diag["total"],
-            "fixed": len(verify.get("fixed", [])), "new": len(verify.get("new", [])),
+            "fixed": len(verify.get("fixed", [])), "provisional": len(verify.get("provisional", [])),
+            "new": len(verify.get("new", [])),
             "suspicious": len(verify.get("suspicious", [])),
             "shrink": len(verify.get("shrink", []))}
 
@@ -1231,22 +1312,33 @@ def write_optimize_report(project, history):
     md.append("")
     md.append("## 一 · 质量分趋势（每轮）")
     md.append("")
-    md.append("| 轮次 | 质量分 | 问题总数 | 修复确认 | 新增 | 可疑 | 骤减 |")
-    md.append("|---|---|---|---|---|---|---|")
+    md.append("| 轮次 | 质量分 | 问题总数 | 修复确认 | 占位补齐 | 新增 | 可疑 | 骤减 |")
+    md.append("|---|---|---|---|---|---|---|---|")
     for h in history:
-        md.append("| %d | %d | %d | %d | %d | %d | %d |" % (
-            h["round"], h["score"], h["total"], h["fixed"], h["new"],
-            h.get("suspicious", 0), h.get("shrink", 0)))
-    # 修复成果按编码统计
-    by_code = {}
+        md.append("| %d | %d | %d | %d | %d | %d | %d | %d |" % (
+            h["round"], h["score"], h["total"], h["fixed"], h.get("provisional", 0),
+            h["new"], h.get("suspicious", 0), h.get("shrink", 0)))
+    # 修复成果按编码统计（v1.1.2/P0-2：占位补齐与真实修复分列，不混算为"功能完善"）
+    PROVISIONAL_FIXES = ("create_missing_page", "create_missing_component")
+    by_code, prov_code = {}, {}
     for f in fixlog.get("fixes", []):
-        by_code[f["code"]] = by_code.get(f["code"], 0) + 1
+        if f.get("fix") in PROVISIONAL_FIXES:
+            prov_code[f["code"]] = prov_code.get(f["code"], 0) + 1
+        else:
+            by_code[f["code"]] = by_code.get(f["code"], 0) + 1
     md += ["", "## 二 · 自动修复成果（按问题类型）", ""]
     for code, n in sorted(by_code.items(), key=lambda x: -x[1]):
         md.append("- %s ×%d（%s）" % (code, n, TASK_TITLE.get(code, "")))
     ui_fixed = sum(n for c, n in by_code.items() if c.startswith("PAV-UI-"))
     fn_fixed = sum(n for c, n in by_code.items() if c.startswith("PAV-F-"))
-    md += ["", "- 功能完善类（PAV-F-*）修复 **%d** 项；UI 完善类（PAV-UI-*）修复 **%d** 项。" % (fn_fixed, ui_fixed)]
+    md += ["", "- 功能完善类（PAV-F-*）**真实修复 %d 项**；UI 完善类（PAV-UI-*）修复 **%d** 项。" % (fn_fixed, ui_fixed)]
+    n_prov = sum(prov_code.values())
+    if n_prov:
+        md += ["", "### ⚠️ 占位补齐（不计入上述修复成果，需人工替换真实实现）", ""]
+        for code, n in sorted(prov_code.items(), key=lambda x: -x[1]):
+            md.append("- %s ×%d（%s）—— 已创建空壳占位，页面/组件尚无真实逻辑，必须人工替换。" % (
+                code, n, TASK_TITLE.get(code, "")))
+        md.append("- **占位补齐合计 %d 项**：这些问题虽从扫描中消失，但质量状态为「待替换」，不得作为功能完善的验收依据。" % n_prov)
     # 待审批补丁
     md += ["", "## 三 · 待人工审批补丁（未自动合并）", ""]
     if fixlog.get("patches"):
@@ -1270,7 +1362,7 @@ def write_optimize_report(project, history):
            "- 全程仅执行 L0/中风险白名单修复（均沙箱备份可回滚），L2 重构只出方案，L3 断言类未触碰。",
            "- 「绿了」≠「对了」：每轮回归均做证据匹配，可疑项已在上表列明。",
            "- 同一问题尝试上限 %d 次，超限见 .pav/交接报告.md。" % MAX_FIX_ATTEMPTS,
-           "- UI 手测盲区（交互流程/真机表现）请配合人工点检或 v2p gate redteam。", ""]
+           "- UI 手测盲区（交互流程/真机表现）请配合人工红队点检补盲。", ""]
     out = os.path.join(pav_dir(project), "十轮优化报告.md")
     with open(out, "w", encoding="utf-8") as f:
         f.write("\n".join(md))
@@ -1301,6 +1393,51 @@ def cmd_optimize(args):
 
 
 # ---------------------------------------------------------------- 自测
+
+def _selftest_cli_exit_codes(selftest_args):
+    """v1.1.2/P0-1：子进程实测各子命令退出码，覆盖 P0-1 逃逸路径（旧 selftest 只调内部函数）。"""
+    import subprocess as _sp
+    import tempfile
+    tmp = tempfile.mkdtemp(prefix="pav_exit_")
+    try:
+        with open(os.path.join(tmp, "app.json"), "w", encoding="utf-8") as f:
+            f.write('{"pages": []}')
+        rc_cases = [
+            ("sense", ["sense", "--project", tmp]),
+            ("diagnose", ["diagnose", "--project", tmp]),
+            ("evaluate", ["evaluate", "--project", tmp]),
+            ("plan", ["plan", "--project", tmp]),
+            ("verify", ["verify", "--project", tmp]),
+            ("report", ["report", "--project", tmp]),
+        ]
+        for name, argv in rc_cases:
+            r = _sp.run([sys.executable, os.path.abspath(__file__)] + argv,
+                        capture_output=True, text=True)
+            assert r.returncode == 0, "%s 退出码应为 0，实际 %d（stderr=%s）" % (name, r.returncode, r.stderr[:120])
+        # P1-7：sense --json 必须是可解析 JSON
+        rj = _sp.run([sys.executable, os.path.abspath(__file__), "sense", "--project", tmp, "--json"],
+                     capture_output=True, text=True)
+        payload = json.loads(rj.stdout)
+        assert rj.returncode == 0 and isinstance(payload.get("issues"), list), "sense --json 输出异常"
+        # P0-3：fix 不带 --auto 必须为预演（不落码）—— 用含 console.log 的 fixture 验证
+        with open(os.path.join(tmp, "app.js"), "w", encoding="utf-8") as f:
+            f.write("\n".join(["console.log(%d)" % i for i in range(5)]))
+        rpre = _sp.run([sys.executable, os.path.abspath(__file__), "sense", "--project", tmp],
+                       capture_output=True, text=True)
+        before_txt = open(os.path.join(tmp, "app.js"), encoding="utf-8").read()
+        _sp.run([sys.executable, os.path.abspath(__file__), "fix", "--project", tmp],
+                capture_output=True, text=True)
+        after_txt = open(os.path.join(tmp, "app.js"), encoding="utf-8").read()
+        assert before_txt == after_txt, "fix 未加 --auto 却修改了文件（预演语义未生效）"
+        # P1-6：rollback 子命令存在且退出码为整数（空备份场景应优雅返回 1，不崩溃）
+        rrb = _sp.run([sys.executable, os.path.abspath(__file__), "rollback", "--project", tmp],
+                      capture_output=True, text=True)
+        assert rrb.returncode in (0, 1), "rollback 退出码异常: %d" % rrb.returncode
+        print("[selftest] ✅ CLI 退出码契约（sense/diagnose/evaluate/plan/verify/report=0）"
+              " + sense --json 可解析 + fix 预演语义 + rollback 可用 全部通过")
+    finally:
+        shutil.rmtree(tmp, ignore_errors=True)
+
 
 def cmd_selftest(args):
     import tempfile
@@ -1358,11 +1495,28 @@ def cmd_selftest(args):
     assert "PAV-UI-001" in codes and "PAV-UI-002" in codes, "UI 类问题应保留待人工（L2 不允许自动改）"
     verify = load_json(os.path.join(tmp, ".pav", "verify.json"), {})
     assert not verify.get("suspicious"), "出现无证据修复（绿了≠对了守卫未生效）"
+    # v1.1.2/P0-2：占位补齐必须在 fix-log 中可识别、报告中单列，且不计入 confirmed fixed（假绿守卫）
+    fixlog = load_json(os.path.join(tmp, ".pav", "fix-log.json"), {})
+    prov_fixes = [f for f in fixlog.get("fixes", [])
+                  if f.get("fix") in ("create_missing_page", "create_missing_component")]
+    assert prov_fixes, "缺失页面/组件占位补齐未记录于 fix-log"
+    assert {"PAV-F-002", "PAV-F-007"} <= {f["code"] for f in prov_fixes}, "占位补齐编码不全"
+    report_md = open(os.path.join(tmp, ".pav", "十轮优化报告.md"), encoding="utf-8").read()
+    assert "占位补齐" in report_md and "待替换" in report_md, "优化报告未单列占位补齐（假绿口径未同步）"
+    confirmed = verify.get("fixed", [])
+    assert not any("PAV-F-002" in k or "PAV-F-007" in k for k in confirmed), \
+        "占位补齐被错误计入 confirmed fixed（假绿回归）"
+    # v1.1.2/P2-12：attempts key 必须去掉行号（code|file，两段）
+    state = load_json(os.path.join(tmp, ".pav", "attempts.json"), {})
+    assert state and all(len(k.split("|")) == 2 for k in state), "attempts key 仍含行号（未与 verify 对齐）"
     history = load_json(os.path.join(tmp, ".pav", "history.json"), [])
     assert len(history) >= 2 and all("score" in h for h in history), "质量分历史未记录"
+    assert all("provisional" in h for h in history), "质量分历史未记录占位补齐计数"
     assert os.path.exists(os.path.join(tmp, ".pav", "十轮优化报告.md")), "优化总报告未生成"
-    print("[selftest] ✅ 10 类问题检出 + BOM/临时文件/UTF-16 假红线回归 + 功能/UI 自动补齐 + 回归证据匹配 + 质量分趋势 + 优化报告 全部通过")
+    print("[selftest] ✅ 10 类问题检出 + BOM/临时文件/UTF-16 假红线回归 + 功能/UI 自动补齐 + 占位 provisional 隔离 + 回归证据匹配 + 质量分趋势 + 优化报告 全部通过")
     shutil.rmtree(tmp, ignore_errors=True)
+    # v1.1.2/P0-1/P1-7/P0-3/P1-6：子进程 CLI 契约测试
+    _selftest_cli_exit_codes(args)
     return 0
 
 
@@ -1376,20 +1530,29 @@ def main():
     def add_common(p):
         p.add_argument("--project", required=True, help="项目根目录路径")
 
-    p = sub.add_parser("sense", help="① 感知：全量扫描（功能/安全/维护性）")
-    add_common(p); p.add_argument("--json", action="store_true")
-    p.set_defaults(fn=lambda a: (
-        save_json(os.path.join(pav_dir(a.project), "sense.json"),
-                  {"time": now(), "project": a.project,
-                   "issues": (lambda iss: iss)(run_all_scanners(load_project(a.project)))}),
-        print_issues(a)) or 0)
-
-    def print_issues(a):
-        iss = load_json(os.path.join(pav_dir(a.project), "sense.json"), {}).get("issues", [])
+    def print_issues(a, iss):
         for i in iss:
             print("[%s/%s] %s %s:%s — %s" % (i["severity"], i["level"], i["code"], i["file"], i["line"], i["msg"]))
         print("共 %d 项。明细: .pav/sense.json" % len(iss))
+
+    def _sense(a):
+        # v1.1.2/P0-1：改用普通函数显式 return 0。
+        # 旧 lambda 用 `(save_json(...), print_issues(a)) or 0`，元组为真值导致 `or 0` 不生效，
+        # main() 的 sys.exit(元组) 把元组当错误消息打印并以 1 退出，CI 阶段恒红。
+        iss = run_all_scanners(load_project(a.project))
+        save_json(os.path.join(pav_dir(a.project), "sense.json"),
+                  {"time": now(), "project": a.project, "issues": iss})
+        if getattr(a, "json", False):
+            # v1.1.2/P1-7：--json 真正生效，输出机器可读结果（不打印人类摘要）
+            print(json.dumps({"time": now(), "project": a.project,
+                              "total": len(iss), "issues": iss}, ensure_ascii=False))
+        else:
+            print_issues(a, iss)
         return 0
+
+    p = sub.add_parser("sense", help="① 感知：全量扫描（功能/安全/维护性）")
+    add_common(p); p.add_argument("--json", action="store_true", help="输出机器可读 JSON（供 CI/脚本消费）")
+    p.set_defaults(fn=_sense)
 
     p = sub.add_parser("diagnose", help="② 诊断：聚类分级")
     add_common(p)
@@ -1442,10 +1605,17 @@ def main():
     p.set_defaults(fn=_plan)
 
     p = sub.add_parser("fix", help="⑤ 执行：L0 自动修复（沙箱备份）/ L1 生成补丁")
-    add_common(p); p.add_argument("--auto", action="store_true"); p.add_argument("--task", default=None)
+    add_common(p); p.add_argument("--auto", action="store_true",
+                                  help="确认执行修复；不加则只预演（打印计划、不落码）")
+    p.add_argument("--task", default=None)
     p.add_argument("--auto-level", choices=["low", "medium"], default="low",
                    help="low=仅低风险；medium=含中风险（补页面/组件占位、http→https）")
     p.set_defaults(fn=cmd_fix)
+
+    p = sub.add_parser("rollback", help="回滚：从沙箱备份还原（v1.1.2）")
+    add_common(p); p.add_argument("--backup", default=None,
+                                  help="备份批次时间戳目录名；省略或 all = 最近一次")
+    p.set_defaults(fn=cmd_rollback)
 
     p = sub.add_parser("verify", help="⑥ 验证：回归 + 证据匹配（绿了≠对了守卫）")
     add_common(p)
@@ -1468,7 +1638,9 @@ def main():
     sub.add_parser("selftest", help="端到端自测（临时 fixture）").set_defaults(fn=cmd_selftest)
 
     args = ap.parse_args()
-    sys.exit(args.fn(args) or 0)
+    rc = args.fn(args)
+    # 退出码契约：仅接受整数；非整数返回值一律归一为 0，防止"返回路径字符串被当错误消息→退出 1"。
+    sys.exit(rc if isinstance(rc, int) else 0)
 
 
 if __name__ == "__main__":

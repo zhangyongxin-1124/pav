@@ -37,8 +37,10 @@ python scripts/pav.py sense     --project /path/to/your-project   # ① scan
 python scripts/pav.py diagnose  --project /path/to/your-project   # ② triage
 python scripts/pav.py evaluate  --project /path/to/your-project   # ③ strengths/weaknesses
 python scripts/pav.py plan      --project /path/to/your-project   # ④ improvement plan
-python scripts/pav.py fix       --project /path/to/your-project --auto  # ⑤ fix (L0)
+python scripts/pav.py fix       --project /path/to/your-project          # ⑤ preview only (no --auto = dry-run)
+python scripts/pav.py fix       --project /path/to/your-project --auto   # ⑤ fix (L0, requires explicit --auto)
 python scripts/pav.py verify    --project /path/to/your-project   # ⑥ regression + evidence match
+python scripts/pav.py rollback  --project /path/to/your-project   # undo last sandbox backup
 
 # End-to-end self test (builds a defective fixture, verifies the whole loop)
 python scripts/pav.py selftest
@@ -114,6 +116,7 @@ pav 为 AI Agent（Claude Code / Cursor / WorkBuddy 等）设计：每个阶段�
 
 ### 版本
 
+- **v1.1.2** — CI 契约 + 假绿治理 + 可回滚：`sense` 退出码恒 1 修复（全部子命令退出码=0）、`sense --json` 真正输出机器可读 JSON、占位补齐改标 `provisional` 不计入功能完善、`fix` 不加 `--auto` 只预演、新增 `rollback` 一键回滚、attempts key 去行号、开源术语净化 + 可执行契约测试
 - **v1.1.1** — 假红线治理：编码回读改为先 `utf-8-sig`（修复带 BOM 文件被误报 JSON 语法错误）、临时/锁/备份文件与 `__MACOSX` 不再计入扫描、`ctx["errors"]` 字典解包缺陷彻底修正；selftest 增加 BOM / UTF-16 / 临时文件回归断言
 - **v1.1.0** — 十轮深度优化模式（质量分趋势 + 收敛判定 + 《十轮优化报告》）、UI 完善层 6 类扫描、组件缺失检测、中风险白名单自动修复
 - **v1.0.0** — 六阶段闭环、28 项静态扫描、L0–L3 权限分级、沙箱备份、3 次上限交接、回归证据匹配守卫

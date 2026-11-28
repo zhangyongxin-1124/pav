@@ -21,8 +21,9 @@ A zero-dependency Python CLI (Python 3.8+) designed to be driven by an AI agent 
 | ② Diagnose | `pav diagnose` | Clustered severity counts + health verdict |
 | ③ Evaluate | `pav evaluate` | Strengths / weaknesses, each with evidence and impact |
 | ④ Plan | `pav plan` | Actionable task list: basis, action, verification, rollback condition |
-| ⑤ Fix | `pav fix --auto` | L0 auto-applied (sandboxed); L1 emits patches only; L2 plan only |
-| ⑥ Verify | `pav verify` | Fix confirmation + suspicious list + file-shrink guard |
+| ⑤ Fix | `pav fix` (preview) / `pav fix --auto` (apply) | No `--auto` = dry-run only; with `--auto` L0 auto-applied (sandboxed); L1 patches only; L2 plan only |
+| ⑥ Verify | `pav verify` | Fix confirmation + suspicious list + file-shrink guard + provisional placeholders |
+| ↩️ Rollback | `pav rollback --backup <ts>` | Restore sandbox backup and remove auto-created placeholders |
 
 One command runs all six for up to 10 rounds:
 
@@ -49,11 +50,13 @@ Additional limits: max **3** attempts per issue, then a handover report stating 
 - **Security and portability**: hardcoded secrets, plain `http://` endpoints, hardcoded localhost addresses (a local pass is not a production pass).
 - **Maintainability**: oversized files and high-complexity functions (change hotspots), cross-file duplication, loose equality.
 
-## Encoding and file filtering (v1.1.1)
+## Encoding, filtering, and honest fixes (v1.1.2)
 
 Source files are read as `utf-8-sig → utf-8 → gbk → utf-16`. The BOM-first order matters: a BOM file also decodes "successfully" as plain `utf-8`, leaving `\ufeff` in the string and making `json.loads` fail — which produced false red lines in earlier versions. Any leftover BOM is stripped, and JSON parse failures caused by a BOM are retried once before being reported.
 
 Temporary and tooling artifacts (`~$*`, `*.tmp`, `*.bak`, `*.swp`, `desktop.ini`, `thumbs.db`, `.ds_store`) and directories such as `node_modules`, `dist`, `__pycache__`, `__MACOSX` never enter the quality gate. Noise is not a finding.
+
+**Placeholder auto-fills are provisional, not fixes.** When pav creates a missing page/component, the empty shell is recorded as `provisional` — it is deliberately excluded from confirmed fixes and from the "functional completeness" count, and flagged as "awaiting replacement". Only real implementation, written by a human, turns it into a verified fix. This is the "green ≠ correct" boundary applied to auto-fill. `fix` is dry-run unless `--auto` is passed explicitly, and `pav rollback` restores any sandbox backup in one command.
 
 ## Quick start
 
@@ -78,6 +81,15 @@ python pav/scripts/pav.py selftest
 1. **Static analysis is not runtime testing.** Interaction flows, network failures, and device-specific rendering still need manual or device testing.
 2. **Rules are heuristic.** A typo suggestion is an approximation, not a compiler: L0 typo fixes require a similarity threshold and are still meant to be reviewed.
 3. **The tool never claims success on unverifiable changes.** If the evidence isn't there, the issue stays open.
+
+## License
+
+## Changelog
+
+- **v1.1.2** — CI exit-code contract fixed (all subcommands exit 0), `sense --json` emits machine-readable JSON, placeholder auto-fills marked `provisional` (excluded from confirmed fixes), `fix` is dry-run without `--auto`, new `rollback` command, attempt keys aligned with verify, OSS-term purification and executable doc contract tests.
+- **v1.1.1** — False-red-line cleanup (BOM-first decoding, temp/lock file filtering, `ctx["errors"]` unpack fix).
+- **v1.1.0** — 10-round deep optimization, UI completeness checks, medium-risk whitelist.
+- **v1.0.0** — Six-stage closed loop, 28 static checks, L0–L3 tiers, sandbox backup, evidence matching.
 
 ## License
 

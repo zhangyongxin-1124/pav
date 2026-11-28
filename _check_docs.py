@@ -12,6 +12,8 @@
   3. README.md、README_EN.md、使用说明.txt 均声明同一版本号
   4. 文档中出现的命令名在 CLI 中真实存在（防"写了不存在的命令"）
   5. --zip：包内 SKILL.md 与 pav.py 的版本、内容哈希与本地一致（防止打进旧版）
+  6. 开源净化：SKILL.md / pav.py / references 不含内部生态术语（v1.1.2/P0-4）
+  7. 可执行契约：真实调用 CLI 验证 sense 退出码=0、--json 可被 json.loads 解析（v1.1.2/P0-1、P1-7）
 
 任一项不过 → 退出码 1，禁止发布。
 """
@@ -20,8 +22,11 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 import re
+import subprocess
 import sys
+import tempfile
 import zipfile
 from pathlib import Path
 
@@ -33,6 +38,12 @@ DOCS = ["README.md", "README_EN.md", "使用说明.txt"]
 
 MARKET_REQUIRED = ["name", "display_name", "display_name_en", "description",
                    "description_zh", "description_en", "version", "author"]
+
+# v1.1.2/P0-4：开源副本禁止出现的内部生态术语（只在本工作流内有意义的名称/命令）
+INTERNAL_TERMS = [
+    "vague-to-product", "fuzzy-reverse-flow", "v2p gate", "v2p ",
+    "rfe pitfall", "PIT-0020", "PIT-",
+]
 
 results: list[tuple[bool, str]] = []
 
@@ -74,8 +85,43 @@ def cli_commands(pav_py_text: str) -> set[str]:
 def doc_commands(*texts: str) -> set[str]:
     found = set()
     for t in texts:
-        found |= set(re.findall(r"pav\.py[^\n]*?\b(sense|diagnose|evaluate|plan|fix|verify|loop|optimize|report|selftest)\b", t))
+        found |= set(re.findall(r"pav\.py[^\n]*?\b(sense|diagnose|evaluate|plan|fix|verify|loop|optimize|report|selftest|rollback)\b", t))
     return found
+
+
+def oss_purity_check(texts: dict[str, str]) -> None:
+    """v1.1.2/P0-4：开源副本（SKILL.md/pav.py/references）不得含内部生态术语。"""
+    hits = []
+    for rel, text in texts.items():
+        low = text.lower()
+        for term in INTERNAL_TERMS:
+            if term.lower() in low:
+                hits.append("%s 含 '%s'" % (rel, term))
+    check(not hits, "开源净化：无内部生态术语（命中: %s）" % (hits or "无"))
+
+
+def executable_contract_check() -> None:
+    """v1.1.2/P0-1、P1-7：真正调用 CLI，验证行为契约而非硬编码字符串。"""
+    with tempfile.TemporaryDirectory(prefix="pav_contract_") as td:
+        proj = Path(td)
+        (proj / "app.json").write_text('{"pages": []}', encoding="utf-8")
+        py = sys.executable
+        # 契约 1：sense 退出码必须为 0（旧版因 lambda 元组返回被 sys.exit 当错误消息 → 退出 1）
+        r = subprocess.run([py, str(PAV_PY), "sense", "--project", str(proj)],
+                           capture_output=True, text=True)
+        check(r.returncode == 0, "契约：sense 退出码=0（实际 %d，stderr=%s）" % (
+            r.returncode, r.stderr.strip()[:80]))
+        # 契约 2：sense --json 输出必须是可解析 JSON 且含 issues 字段
+        rj = subprocess.run([py, str(PAV_PY), "sense", "--project", str(proj), "--json"],
+                            capture_output=True, text=True)
+        try:
+            payload = json.loads(rj.stdout)
+            ok = rj.returncode == 0 and isinstance(payload.get("issues"), list)
+        except Exception as e:
+            ok = False
+            payload = {"err": str(e)}
+        check(ok, "契约：sense --json 输出可解析且含 issues 列表（实际 rc=%d, %s）" % (
+            rj.returncode, str(payload)[:80]))
 
 
 def local_checks() -> str | None:
@@ -112,6 +158,17 @@ def local_checks() -> str | None:
     check('"utf-8-sig"' in pav_text and pav_text.index('"utf-8-sig"') < pav_text.index('"utf-8", "gbk"'),
           "read_text 编码顺序为 utf-8-sig 优先（文档承诺 BOM 兼容）")
     check("is_junk_file" in pav_text, "临时/锁文件过滤函数存在（文档承诺）")
+
+    # v1.1.2/P0-4：开源净化检查（覆盖 SKILL.md / pav.py / references 全部文本）
+    oss_texts = {"SKILL.md": skill_text, "scripts/pav.py": pav_text}
+    ref_dir = ROOT / "references"
+    if ref_dir.is_dir():
+        for p in ref_dir.glob("*.md"):
+            oss_texts["references/" + p.name] = p.read_text(encoding="utf-8")
+    oss_purity_check(oss_texts)
+
+    # v1.1.2/P0-1、P1-7：可执行契约测试（文档承诺 → 代码行为）
+    executable_contract_check()
     return v_skill
 
 

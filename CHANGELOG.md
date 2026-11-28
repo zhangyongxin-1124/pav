@@ -1,5 +1,20 @@
 # Changelog
 
+## v1.1.2 (2026-11-28)
+
+### 修复（CI 契约 + 假绿治理 + 可回滚，最小修复集）
+- **P0-1 `sense` 退出码恒为 1**：根因是 `set_defaults(fn=lambda ... (save_json(...), print_issues(a)) or 0)`——`(None, 0)` 元组为真值，`or 0` 不生效，`main()` 的 `sys.exit(元组)` 把元组当错误消息打印并以 1 退出，CI 阶段恒红。改为普通函数 `_sense()` 显式 `return 0`；`cmd_report` 返回路径字符串导致 `sys.exit(str)` 误退 1 的同源问题一并修复；`main()` 对非整数返回值归一为 0。
+- **P0-2 占位补齐制造假绿**：`create_missing_page/create_missing_component` 补出空壳页，旧逻辑计为 confirmed fixed、质量分 +15、报告写「功能完善 N 项」。现引入 `provisional` 状态：这类修复单列、不计入确认修复、不算功能完善，verify/报告/质量分趋势口径同步标注「待替换」，人工替换为真实实现后才算真修复。
+- **P0-3 `fix --auto` 安慰剂**：`cmd_fix` 从未读取 `args.auto`，不带 `--auto` 也会落码。现未显式 `--auto` 且未指定 `--task` 时只预演（打印计划、不落码），help 文本同步。
+- **P0-4 开源净化回退**：`_check_docs.py` 新增「开源副本禁止内部生态术语」检查项（覆盖 SKILL.md/pav.py/references）；清理 SKILL.md/pav.py/issue-codes.md 里残留的内部术语，改为通用表述，避免手工同步回流。
+- **P1-6 无 rollback 命令**：新增 `pav rollback --project X --backup <时间戳>`，复用 `restore_backup()`，还原原文件并移除本批次自动占位；verify 可疑/骤减时打印回滚提示。
+- **P1-7 `sense --json` 无效**：`--json` 现在真正输出 `{"time","project","total","issues"}` 机器可读 JSON，不打印人类摘要。
+- **P2-12 attempts key 含行号**：`issue_key()` 由 `code|file|line` 改为 `code|file`，与 verify 多重集口径对齐，行号漂移不再重置 3 次上限。
+
+### 新增
+- `_check_docs.py` 可执行契约测试：真实调用 CLI 验证 sense 退出码=0、`sense --json` 可被 `json.loads` 解析（不再只靠硬编码字符串检查）
+- `cmd_selftest` 增加子进程 CLI 退出码契约（sense/diagnose/evaluate/plan/verify/report）、`sense --json` 可解析、`fix` 预演语义、`rollback` 可用、provisional 隔离、attempts key 两段式等回归断言
+
 ## v1.1.1 (2026-11-08)
 
 ### 修复（假红线治理）

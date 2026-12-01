@@ -47,7 +47,11 @@ MARKET_REQUIRED = ["name", "display_name", "display_name_en", "description",
 
 REQUIRED = ["SKILL.md", "README.md", "README_EN.md", "使用说明.txt", "LICENSE",
             "CHANGELOG.md", "PROVENANCE.md", "_check_docs.py",
-            "scripts/pav.py", "scripts/package.py",
+            "scripts/pav.py", "scripts/pav_common.py", "scripts/pav_scanners.py",
+            "scripts/pav_scanners_wx.py", "scripts/pav_scanners_webpy.py",
+            "scripts/pav_fixers.py", "scripts/pav_reporters.py", "scripts/pav_commands.py",
+            "scripts/pav_engine.py", "scripts/pav_cli.py", "scripts/pav_selftest.py",
+            "scripts/package.py",
             "references/issue-codes.md", "references/fix-permission-matrix.md",
             "templates/校验报告-模板.md", "templates/交接报告-模板.md"]
 

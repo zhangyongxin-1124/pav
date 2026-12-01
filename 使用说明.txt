@@ -1,9 +1,10 @@
-pav · 产品自动化校验与修复（v1.1.2）
+pav · 产品自动化校验与修复（v1.2.0）
 ====================================================
 
 【这是什么】
 给一个项目路径，还你：带证据的校验报告 + 权限分级的自动修复 + 回归验证闭环。
-面向微信小程序 / 前端项目 / 任意 JS、TS、HTML、CSS 工程；纯 Python，零第三方依赖（Python 3.8+）。
+面向微信小程序 / Web 前端 / Python 后端 / 任意 JS、TS、HTML、CSS 工程；纯 Python，零第三方依赖（Python 3.8+）。
+默认 --profile auto 自动探测项目类型，只加载对应生态的扫描器，不再把小程序规则硬套到所有项目。
 
 【三步上手】
 1) 十轮深度优化（推荐入口，全自动最多 10 轮）
@@ -12,6 +13,8 @@ pav · 产品自动化校验与修复（v1.1.2）
 2) 只看问题不改代码（安全预检，退出码恒为 0 可直接接 CI）
    python <技能目录>/scripts/pav.py sense --project D:/你的项目
    python <技能目录>/scripts/pav.py sense --project D:/你的项目 --json   （机器可读 JSON）
+   python <技能目录>/scripts/pav.py sense --project D:/你的项目 --profile web-frontend   （生态分包）
+   python <技能目录>/scripts/pav.py sense --project D:/你的项目 --exclude tests --exclude vendor   （目录豁免）
 
 3) 回归验证（确认"消失的问题"确实有对应改动）
    python <技能目录>/scripts/pav.py verify --project D:/你的项目
@@ -61,14 +64,18 @@ fix 必须显式加 --auto 才落码；不加只打印将执行的操作，不�
 界面：图片破图/无 src、加载框永不关闭、请求无失败回调、白屏页、空样式、!important 失控
 安全：密钥硬编码、明文 http、本地地址硬编码（本地过≠线上可用）
 维护：超长文件/高复杂度函数热点、跨文件重复代码、宽松相等
+生态（v1.2.0，--profile 自动加载）：Web 本地资源死链 PAV-W-001、Python print 调试残留 PAV-P-001、Python 裸 except PAV-P-002
 
 【兼容与过滤】
 编码回读：utf-8-sig → utf-8 → gbk → utf-16（先试 BOM 版本，避免带 BOM 文件被误报 JSON 语法错误）
 自动跳过：临时/锁/备份文件（~$*、*.tmp、*.bak、*.swp、desktop.ini 等）与 node_modules、dist、__pycache__、__MACOSX 等目录
+行内豁免（v1.2.0）：某行注释含 pav:ignore / pav:disable / pav:skip，该行扫描命中被剔除（用于 fixture/第三方内嵌代码）
+目录豁免（v1.2.0）：--exclude <目录> 可重复指定，整目录不进入扫描视野
 
 【自测】
   python <技能目录>/scripts/pav.py selftest
-构造含 10 类缺陷的临时工程，验证"检出 → 修复 → 回归 → 守卫 → 报告"全链路。
+构造含 10 类缺陷的临时工程，验证"检出 → 修复 → 回归 → 守卫 → 报告"全链路；
+并回归生态分包（Web/Python 扫描器）、pav:ignore 豁免、fix_typo 精确替换。
 
 【已知边界】
 1. 静态扫描不等于运行时测试：交互流程、网络异常、真机表现仍需人工/真机验证。
@@ -76,5 +83,6 @@ fix 必须显式加 --auto 才落码；不加只打印将执行的操作，不�
 3. 不夸大：证据不足时如实保留问题，不宣称"全部修复成功"。
 
 【许可】MIT © 张勇鑫
-【版本】1.1.2
+【版本】1.2.0
+【v1.2.0 变更】--profile 生态分包（微信小程序/Web 前端/Python 后端/auto）+ 新增 PAV-W-001/PAV-P-001/PAV-P-002 生态扫描器 + evaluate 历史信号 + 行内 pav:ignore/--exclude 豁免 + fix_typo 精确替换 + http→https HEAD 探测降级 + 1647 行单体拆为 11 个模块
 【v1.1.2 变更】sense 退出码修复（CI 可直连）+ sense --json + 占位 provisional 隔离 + fix 预演语义 + rollback 回滚 + attempts key 去行号 + 开源术语净化

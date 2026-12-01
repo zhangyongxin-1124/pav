@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
-"""sync_from_source.py — 单一真源同步器（v1.1.2 / P0-4 防呆）
+"""sync_from_source.py — 单一真源同步器（v1.2.0 / P0-4 防呆）
 
 背景：旧流程用手工 ``cp C盘技能目录 → F盘开源仓库`` 同步，曾把已净化掉的内部生态
 术语带回 GitHub，导致开源表述与 README「独立可用」承诺不一致。
@@ -35,6 +35,10 @@ MANAGED = [
     "PROVENANCE.md", "LICENSE", "icon-512.png", "_check_docs.py",
     "sync_from_source.py",
     "scripts/pav.py", "scripts/package.py",
+    "scripts/pav_common.py", "scripts/pav_scanners.py", "scripts/pav_scanners_wx.py",
+    "scripts/pav_scanners_webpy.py", "scripts/pav_fixers.py", "scripts/pav_reporters.py",
+    "scripts/pav_commands.py", "scripts/pav_engine.py", "scripts/pav_cli.py",
+    "scripts/pav_selftest.py",
     "references/issue-codes.md", "references/fix-permission-matrix.md",
     "templates/校验报告-模板.md", "templates/交接报告-模板.md",
 ]

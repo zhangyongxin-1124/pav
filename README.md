@@ -34,6 +34,8 @@ python scripts/pav.py optimize --project /path/to/your-project
 
 # Single stages
 python scripts/pav.py sense     --project /path/to/your-project   # ① scan
+python scripts/pav.py sense     --project /path/to/your-project --profile web-frontend  # ① scan (ecosystem profile)
+python scripts/pav.py sense     --project /path/to/your-project --exclude tests --exclude vendor  # ① scan (exclude dirs)
 python scripts/pav.py diagnose  --project /path/to/your-project   # ② triage
 python scripts/pav.py evaluate  --project /path/to/your-project   # ③ strengths/weaknesses
 python scripts/pav.py plan      --project /path/to/your-project   # ④ improvement plan
@@ -48,7 +50,9 @@ python scripts/pav.py selftest
 
 Outputs land in `<project>/.pav/`: `十轮优化报告.md` (10-round optimization report: score trend, fix stats, pending patches, leftover issues, boundary statement), `history.json` (per-round quality score), `fix-log.json` (every modification + sandbox backup path), `patches/` (L1 diffs awaiting approval), plus per-stage JSON.
 
-**What it scans** (28+ checks): dead navigation links, missing pages/components, `wx.*` API typos, missing `bindtap` handlers, hardcoded secrets, plaintext http, hardcoded localhost, debug leftovers, TODO/FIXME, hot spots (long files/functions), loose equality, duplicated code, broken/missing images, `showLoading` without `hideLoading`, `wx.request` without fail callback, empty styles, empty pages, `!important` abuse…
+**What it scans** (31+ checks): dead navigation links, missing pages/components, `wx.*` API typos, missing `bindtap` handlers, hardcoded secrets, plaintext http, hardcoded localhost, debug leftovers, TODO/FIXME, hot spots (long files/functions), loose equality, duplicated code, broken/missing images, `showLoading` without `hideLoading`, `wx.request` without fail callback, empty styles, empty pages, `!important` abuse… plus ecosystem-specific checks under `--profile`: broken local-resource links in web frontends (`PAV-W-001`), `print()` debug leftovers (`PAV-P-001`) and bare `except:` (`PAV-P-002`) in Python backends.
+
+Add `// pav:ignore` (or `# pav:ignore`) to a line to suppress its scan hit, or pass `--exclude <dir>` to skip whole directories (test fixtures, vendored code).
 
 See [SKILL.md](SKILL.md) (full manual) · [references/issue-codes.md](references/issue-codes.md) (issue code registry) · [references/fix-permission-matrix.md](references/fix-permission-matrix.md) (permission matrix).
 
@@ -96,26 +100,30 @@ python scripts/pav.py selftest
 | 待审批补丁 | `.pav/patches/` | L1 级问题的 unified diff，人工审批后应用 |
 | 六阶段明细 | `.pav/sense.json`、`diagnose.json`、`evaluate.json`、`plan.json` | 每个阶段的机器可读状态 |
 
-### 检测覆盖（28+ 项，持续增加）
+### 检测覆盖（31+ 项，持续增加）
 
 - **功能层**：导航死链、app.json 声明页面缺失、usingComponents 组件缺失、wx API 拼写错误（相似度匹配）、bindtap 处理器缺失
 - **安全/环境层**：密钥硬编码、明文 http、本地地址硬编码
 - **可维护性**：超长文件/函数热点、console.log 残留、TODO/FIXME、宽松相等、跨文件重复代码
 - **UI 完善层**：图片资源缺失（破图）/缺 src、showLoading 无 hideLoading（加载框卡死）、wx.request 无失败回调、空样式文件、白屏页面、!important 失控
+- **生态专属（v1.2.0，`--profile` 自动加载）**：Web 本地资源死链 `PAV-W-001`、Python print 调试残留 `PAV-P-001`、Python 裸 except `PAV-P-002`
 
 ### 设计目标：给 AI 编程智能体用
 
 pav 为 AI Agent（Claude Code / Cursor / WorkBuddy 等）设计：每个阶段都是独立 CLI 命令 + 机器可读 JSON 状态 + 诚实的退出码（2 = 有可疑结果，不得宣称全部修复成功）+ 智能体无法绕过的硬规则。把 `SKILL.md` 喂给你的智能体即可。
 
-### 适配范围
+### 适配范围（v1.2.0 生态分包）
 
 - ✅ 微信小程序（app.json / wxml / wxss / js）
-- ✅ 通用 Web 前端 / 混合 App（html / js / css）
-- ⚠️ 纯后端项目仅覆盖 js/ts 通用规则；Java/Kotlin 等暂不支持
+- ✅ 通用 Web 前端 / 混合 App（html / js / css）—— 新增 `PAV-W-001` 本地资源死链
+- ✅ Python 后端（.py）—— 新增 `PAV-P-001` print 调试残留、`PAV-P-002` 裸 except
+- ⚠️ Java/Kotlin/Go 等仅覆盖 js/ts/py 通用规则；其余语言暂不支持
+- `--profile auto` 自动探测项目类型，`--exclude` 排除测试夹具/第三方目录
 - 静态扫描 ≠ 运行时测试：交互流程、网络异常、真机表现需人工手测补盲区
 
 ### 版本
 
+- **v1.2.0** — 生态扩容 + 修复安全化 + 模块化：`--profile` 生态分包（微信小程序/Web 前端/Python 后端/auto 自动探测）、新增 `PAV-W-001`/`PAV-P-001`/`PAV-P-002` 三类生态扫描器、evaluate 历史信号（反复问题/成功率/逃逸问题）、行内 `pav:ignore` + `--exclude` 目录豁免、`fix_typo` 精确替换 + http→https HEAD 探测降级、1647 行单体拆为 11 个模块
 - **v1.1.2** — CI 契约 + 假绿治理 + 可回滚：`sense` 退出码恒 1 修复（全部子命令退出码=0）、`sense --json` 真正输出机器可读 JSON、占位补齐改标 `provisional` 不计入功能完善、`fix` 不加 `--auto` 只预演、新增 `rollback` 一键回滚、attempts key 去行号、开源术语净化 + 可执行契约测试
 - **v1.1.1** — 假红线治理：编码回读改为先 `utf-8-sig`（修复带 BOM 文件被误报 JSON 语法错误）、临时/锁/备份文件与 `__MACOSX` 不再计入扫描、`ctx["errors"]` 字典解包缺陷彻底修正；selftest 增加 BOM / UTF-16 / 临时文件回归断言
 - **v1.1.0** — 十轮深度优化模式（质量分趋势 + 收敛判定 + 《十轮优化报告》）、UI 完善层 6 类扫描、组件缺失检测、中风险白名单自动修复

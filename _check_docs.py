@@ -8,12 +8,14 @@
 
 校验项：
   1. SKILL.md frontmatter 具备市场上架必填字段，name 与技能目录名一致
-  2. 版本号三处一致：SKILL.md / scripts/pav.py 的 VERSION / CHANGELOG.md 首条
+  2. 版本号三处一致：SKILL.md / scripts/pav_common.py 的 VERSION / CHANGELOG.md 首条
   3. README.md、README_EN.md、使用说明.txt 均声明同一版本号
   4. 文档中出现的命令名在 CLI 中真实存在（防"写了不存在的命令"）
-  5. --zip：包内 SKILL.md 与 pav.py 的版本、内容哈希与本地一致（防止打进旧版）
-  6. 开源净化：SKILL.md / pav.py / references 不含内部生态术语（v1.1.2/P0-4）
-  7. 可执行契约：真实调用 CLI 验证 sense 退出码=0、--json 可被 json.loads 解析（v1.1.2/P0-1、P1-7）
+  5. --zip：包内全部 .py 与本地逐字节一致（防止打进旧版）
+  6. 开源净化：SKILL.md / scripts / references 不含内部生态术语
+  7. 可执行契约：真实调用 CLI 验证 sense 退出码=0、--json 可被 json.loads 解析
+
+v1.2.0：适配模块化拆分 —— 代码检查跨 scripts/ 下全部 .py 文件合并扫描。
 
 任一项不过 → 退出码 1，禁止发布。
 """
@@ -32,14 +34,21 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 SKILL_MD = ROOT / "SKILL.md"
-PAV_PY = ROOT / "scripts" / "pav.py"
+ENTRY_PY = ROOT / "scripts" / "pav.py"
+SCRIPTS_DIR = ROOT / "scripts"
 CHANGELOG = ROOT / "CHANGELOG.md"
 DOCS = ["README.md", "README_EN.md", "使用说明.txt"]
+
+# 参与代码一致性校验的模块（v1.2.0 模块化拆分）
+CODE_MODULES = ["pav.py", "pav_common.py", "pav_scanners.py", "pav_scanners_wx.py",
+                "pav_scanners_webpy.py", "pav_fixers.py", "pav_reporters.py",
+                "pav_commands.py", "pav_engine.py", "pav_cli.py", "pav_selftest.py",
+                "package.py"]
 
 MARKET_REQUIRED = ["name", "display_name", "display_name_en", "description",
                    "description_zh", "description_en", "version", "author"]
 
-# v1.1.2/P0-4：开源副本禁止出现的内部生态术语（只在本工作流内有意义的名称/命令）
+# 开源副本禁止出现的内部生态术语（只在本工作流内有意义的名称/命令）
 INTERNAL_TERMS = [
     "vague-to-product", "fuzzy-reverse-flow", "v2p gate", "v2p ",
     "rfe pitfall", "PIT-0020", "PIT-",
@@ -67,8 +76,8 @@ def frontmatter(text: str) -> dict:
     return meta
 
 
-def code_version(pav_py_text: str) -> str | None:
-    m = re.search(r'^VERSION\s*=\s*"([\d.]+)"', pav_py_text, re.M)
+def code_version(text: str) -> str | None:
+    m = re.search(r'^VERSION\s*=\s*"([\d.]+)"', text, re.M)
     return m.group(1) if m else None
 
 
@@ -77,9 +86,8 @@ def changelog_version(text: str) -> str | None:
     return m.group(1) if m else None
 
 
-def cli_commands(pav_py_text: str) -> set[str]:
-    """从 argparse 注册处提取子命令名。"""
-    return set(re.findall(r'add_parser\(\s*"([a-z_]+)"', pav_py_text))
+def cli_commands(text: str) -> set[str]:
+    return set(re.findall(r'add_parser\(\s*"([a-z_]+)"', text))
 
 
 def doc_commands(*texts: str) -> set[str]:
@@ -89,8 +97,17 @@ def doc_commands(*texts: str) -> set[str]:
     return found
 
 
+def all_code_text() -> str:
+    """合并 scripts/ 下全部 .py 源码文本（模块化后行为跨模块）。"""
+    parts = []
+    for m in CODE_MODULES:
+        p = SCRIPTS_DIR / m
+        if p.is_file():
+            parts.append(p.read_text(encoding="utf-8"))
+    return "\n".join(parts)
+
+
 def oss_purity_check(texts: dict[str, str]) -> None:
-    """v1.1.2/P0-4：开源副本（SKILL.md/pav.py/references）不得含内部生态术语。"""
     hits = []
     for rel, text in texts.items():
         low = text.lower()
@@ -101,18 +118,15 @@ def oss_purity_check(texts: dict[str, str]) -> None:
 
 
 def executable_contract_check() -> None:
-    """v1.1.2/P0-1、P1-7：真正调用 CLI，验证行为契约而非硬编码字符串。"""
     with tempfile.TemporaryDirectory(prefix="pav_contract_") as td:
         proj = Path(td)
         (proj / "app.json").write_text('{"pages": []}', encoding="utf-8")
         py = sys.executable
-        # 契约 1：sense 退出码必须为 0（旧版因 lambda 元组返回被 sys.exit 当错误消息 → 退出 1）
-        r = subprocess.run([py, str(PAV_PY), "sense", "--project", str(proj)],
+        r = subprocess.run([py, str(ENTRY_PY), "sense", "--project", str(proj)],
                            capture_output=True, text=True)
         check(r.returncode == 0, "契约：sense 退出码=0（实际 %d，stderr=%s）" % (
             r.returncode, r.stderr.strip()[:80]))
-        # 契约 2：sense --json 输出必须是可解析 JSON 且含 issues 字段
-        rj = subprocess.run([py, str(PAV_PY), "sense", "--project", str(proj), "--json"],
+        rj = subprocess.run([py, str(ENTRY_PY), "sense", "--project", str(proj), "--json"],
                             capture_output=True, text=True)
         try:
             payload = json.loads(rj.stdout)
@@ -126,7 +140,7 @@ def executable_contract_check() -> None:
 
 def local_checks() -> str | None:
     skill_text = SKILL_MD.read_text(encoding="utf-8")
-    pav_text = PAV_PY.read_text(encoding="utf-8")
+    code_text = all_code_text()
     meta = frontmatter(skill_text)
 
     for f in MARKET_REQUIRED:
@@ -134,9 +148,9 @@ def local_checks() -> str | None:
     check(meta.get("name") == ROOT.name, "frontmatter name(%s) 与目录名(%s) 一致" % (meta.get("name"), ROOT.name))
 
     v_skill = meta.get("version")
-    v_code = code_version(pav_text)
+    v_code = code_version(code_text)
     v_log = changelog_version(CHANGELOG.read_text(encoding="utf-8"))
-    check(v_skill == v_code, "SKILL.md 版本(%s) == pav.py VERSION(%s)" % (v_skill, v_code))
+    check(v_skill == v_code, "SKILL.md 版本(%s) == 代码 VERSION(%s)" % (v_skill, v_code))
     check(v_skill == v_log, "SKILL.md 版本(%s) == CHANGELOG 首条(%s)" % (v_skill, v_log))
 
     for d in DOCS:
@@ -147,27 +161,33 @@ def local_checks() -> str | None:
         t = p.read_text(encoding="utf-8")
         check(v_skill in t, "%s 声明版本 %s" % (d, v_skill))
 
-    cmds_code = cli_commands(pav_text)
+    cmds_code = cli_commands(code_text)
     used = doc_commands(skill_text, (ROOT / "使用说明.txt").read_text(encoding="utf-8"),
                         (ROOT / "README_EN.md").read_text(encoding="utf-8"))
     missing = sorted(used - cmds_code)
     check(not missing, "文档提到的命令在 CLI 中均存在（缺失: %s）" % (missing or "无"))
 
-    # 关键行为描述与代码一致（防止文档承诺了代码没做的铁边界）
-    check("MAX_FIX_ATTEMPTS = 3" in pav_text, "代码中 3 次尝试上限存在（文档承诺）")
-    check('"utf-8-sig"' in pav_text and pav_text.index('"utf-8-sig"') < pav_text.index('"utf-8", "gbk"'),
+    # 关键行为描述与代码一致（模块化后跨模块合并文本检查）
+    check("MAX_FIX_ATTEMPTS = 3" in code_text, "代码中 3 次尝试上限存在（文档承诺）")
+    check('"utf-8-sig"' in code_text and code_text.index('"utf-8-sig"') < code_text.index('"utf-8", "gbk"'),
           "read_text 编码顺序为 utf-8-sig 优先（文档承诺 BOM 兼容）")
-    check("is_junk_file" in pav_text, "临时/锁文件过滤函数存在（文档承诺）")
+    check("is_junk_file" in code_text, "临时/锁文件过滤函数存在（文档承诺）")
+    check("PROFILES" in code_text and "detect_profile" in code_text,
+          "生态 profile 分包存在（v1.2.0/A1 承诺）")
+    check("IGNORE_MARKERS" in code_text, "行内 pav:ignore 豁免存在（v1.2.0/A3 承诺）")
 
-    # v1.1.2/P0-4：开源净化检查（覆盖 SKILL.md / pav.py / references 全部文本）
-    oss_texts = {"SKILL.md": skill_text, "scripts/pav.py": pav_text}
+    # 开源净化检查（覆盖 SKILL.md / scripts / references 全部文本）
+    oss_texts = {"SKILL.md": skill_text}
+    for m in CODE_MODULES:
+        p = SCRIPTS_DIR / m
+        if p.is_file():
+            oss_texts["scripts/" + m] = p.read_text(encoding="utf-8")
     ref_dir = ROOT / "references"
     if ref_dir.is_dir():
         for p in ref_dir.glob("*.md"):
             oss_texts["references/" + p.name] = p.read_text(encoding="utf-8")
     oss_purity_check(oss_texts)
 
-    # v1.1.2/P0-1、P1-7：可执行契约测试（文档承诺 → 代码行为）
     executable_contract_check()
     return v_skill
 
@@ -188,16 +208,22 @@ def zip_checks(zip_path: Path, expect_version: str | None) -> None:
         for rel in ("SKILL.md", "README.md", "使用说明.txt", "LICENSE",
                     "scripts/pav.py", "references/issue-codes.md"):
             check(top + "/" + rel in names, "包内含 %s" % rel)
+        # 模块化后：所有代码模块都必须在包内且与本地逐字节一致
+        for m in CODE_MODULES:
+            rel = "scripts/" + m
+            check(top + "/" + rel in names, "包内含 %s" % rel)
+            if top + "/" + rel in names:
+                z_bytes = z.read(top + "/" + rel)
+                local_bytes = (SCRIPTS_DIR / m).read_bytes()
+                check(hashlib.sha256(z_bytes).hexdigest() == hashlib.sha256(local_bytes).hexdigest(),
+                      "包内 %s 与本地逐字节一致（非旧版）" % m)
 
         z_skill = z.read(top + "/SKILL.md").decode("utf-8")
-        z_pav = z.read(top + "/scripts/pav.py").decode("utf-8")
         z_ver = frontmatter(z_skill).get("version")
         check(z_ver == expect_version, "包内 SKILL.md 版本(%s) == 本地(%s)" % (z_ver, expect_version))
-        check(code_version(z_pav) == expect_version,
-              "包内 pav.py VERSION(%s) == 本地(%s)" % (code_version(z_pav), expect_version))
-        check(hashlib.sha256(z_pav.encode("utf-8")).hexdigest()
-              == hashlib.sha256(PAV_PY.read_bytes()).hexdigest(),
-              "包内 pav.py 与本地逐字节一致（非旧版）")
+        z_common = z.read(top + "/scripts/pav_common.py").decode("utf-8")
+        check(code_version(z_common) == expect_version,
+              "包内 pav_common.py VERSION(%s) == 本地(%s)" % (code_version(z_common), expect_version))
         z_doc = z.read(top + "/使用说明.txt").decode("utf-8")
         check(expect_version in z_doc, "包内使用说明声明版本 %s" % expect_version)
 

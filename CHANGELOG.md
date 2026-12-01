@@ -1,5 +1,25 @@
 # Changelog
 
+## v1.2.0 (2026-12-01)
+
+针对 7 项劣势与 13 条建议（A/B/C 三级）的优化落地：生态扩容、评估更可信、修复更安全、架构可维护。
+
+### 新增（生态扩容）
+- **生态分包 `--profile`（劣势①/建议 A1）**：`auto` 自动探测项目类型，按 `wechat-miniprogram` / `web-frontend` / `python-backend` / `all` 加载对应专属扫描器，不再把「小程序专属规则」硬套到所有项目上。
+- **Web 前端扫描器 `PAV-W-001`**：`src`/`href` 指向不存在的本地资源（图片/脚本/样式死链）。
+- **Python 后端扫描器 `PAV-P-001` / `PAV-P-002`**：`print(...)` 调试残留 ≥3 行（L0 可自动清理）、裸 `except:` 吞异常（L2 只出方案）。
+- **行内豁免 `pav:ignore`（建议 A3）**：某行注释含 `pav:ignore`/`pav:disable`/`pav:skip`，该行扫描命中被剔除，用于 fixture/第三方内嵌代码。
+- **目录豁免 `--exclude`（建议 A3）**：可重复指定目录整目录排除（如 `tests`、`vendor`）。
+
+### 改进（更可信、更安全）
+- **evaluate 历史信号（劣势②/建议 A2）**：复用 `.pav/` 历史数据，识别「反复出现的问题 / 修复成功率 / 逃逸问题」三类信号，评估不再只依赖当次扫描。
+- **修复安全化（劣势⑥/建议 A4）**：`fix_typo` 精确到命中行内替换（不再全文 re.sub 误伤自定义/第三方 wx API）；http→https 先 HEAD 探测，探测失败/不确定则**降级 L1 出 diff 补丁**而非自动改；L1 补丁附带 diff 附件。
+- **增量缓存（劣势⑦/建议 B1）**：进程内文件文本缓存（key = `mtime_ns + size`），多扫描器复用同一文件不再重复读盘。
+
+### 架构（劣势③/建议 A5）
+- **模块化拆分**：1647 行单体 `pav.py` 拆为 11 个模块（`pav_common` / `pav_scanners` / `pav_scanners_wx` / `pav_scanners_webpy` / `pav_fixers` / `pav_reporters` / `pav_commands` / `pav_engine` / `pav_cli` / `pav_selftest` / 薄入口 `pav.py`），每个模块 <400 行。
+- **selftest 扩展（建议 B2）**：新增生态回归断言（Web/Python 扫描器生效、`pav:ignore` 豁免、`fix_typo` 精确替换）。
+
 ## v1.1.2 (2026-11-28)
 
 ### 修复（CI 契约 + 假绿治理 + 可回滚，最小修复集）

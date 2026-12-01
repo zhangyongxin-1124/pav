@@ -4,8 +4,8 @@ display_name: 产品自动化校验与修复
 display_name_en: Product Auto Verify
 description: "产品自动化校验与修复（六阶段闭环）。给一个项目路径，自动执行：感知扫描 → 缺陷诊断 → 优劣势评估 → 改进方案生成 → 受控修复（沙箱备份+权限分级）→ 回归验证，一条命令可跑十轮深度优化。覆盖功能正确性（死链、缺页面、缺组件、事件处理器缺失、API 拼写）、UI 完善层（破图、加载框卡死、请求无失败回调、白屏页、空样式）、安全与稳定（密钥硬编码、明文 http、本地地址硬编码）、可维护性（超长文件/函数热点、重复代码）。核心铁边界：断言变更禁止自动、绿了不等于对了（证据匹配）、同一问题最多 3 次尝试后交接。触发词：自动化校验、自动测bug、自动修复、产品体检、质量闭环、改进优化方案、回归验证、十轮优化、pav。"
 description_zh: "六阶段闭环（感知→诊断→评估→规划→执行→验证）+ 十轮深度优化：自动查功能与 UI 缺陷、按权限分级修复、评估优劣势、产出带质量分趋势的优化报告；所有改动先沙箱备份可回滚，断言类变更永不自动改。"
-description_en: "Six-stage closed-loop product verification and repair for mini programs and web frontends: sense, diagnose, evaluate, plan, fix under permission tiers, verify. Ships a 10-round deep-optimization mode with per-round quality scoring. Every automated edit is sandbox-backed and rollbackable; test-assertion changes are never automated (hard boundary), and green is not treated as correct without evidence matching."
-version: 1.1.2
+description_en: "Six-stage closed-loop product verification and repair for mini programs, web frontends and Python backends (auto-detected via --profile): sense, diagnose, evaluate, plan, fix under permission tiers, verify. Ships a 10-round deep-optimization mode with per-round quality scoring. Every automated edit is sandbox-backed and rollbackable; test-assertion changes are never automated (hard boundary), and green is not treated as correct without evidence matching."
+version: 1.2.0
 author: "张勇鑫"
 license: MIT
 category: 开发工具
@@ -26,6 +26,8 @@ examples_en:
 > **核心信念**：闭环的价值不是“全自动”，而是**每一环都有可观测的输入、证据和退出条件**。绿了不等于对了。
 >
 > **v1.1.0 新增：十轮深度优化模式（optimize）**——一条命令全自动跑最多 10 轮「校验→修复→优化」，覆盖功能完善（自动补齐缺失页面/组件占位）、UI 完善层扫描（破图/空 src/加载框卡死/无失败回调/白屏页/空样式/!important 失控）、bug 修复、基于优劣势的逐轮改进，带质量分趋势与收敛判定，产出《十轮优化报告》。
+>
+> **v1.2.0 升级（生态扩容 + 修复安全化 + 模块化）**：①**生态分包 `--profile`**——`auto` 自动识别「微信小程序 / Web 前端 / Python 后端 / 通用工程」，新增 Web 本地资源死链 `PAV-W-001`、Python print 调试残留 `PAV-P-001`、裸 `except` 吞异常 `PAV-P-002` 三类扫描器；②**evaluate 历史信号**——复用 `.pav/` 历史数据识别「反复出现的问题 / 修复成功率 / 逃逸问题」，评估不再只靠当次扫描；③**行内豁免 `pav:ignore` + `--exclude`**——一行注释即可让该行扫描命中被忽略，目录级排除 fixture/第三方代码，杜绝误报；④**修复安全化**——`fix_typo` 精确到命中行替换（不再全文 re.sub 误伤自定义 wx API）、http→https 先 HEAD 探测（不可用则降级 L1 出补丁）、L1 产出 diff 附件；⑤**模块化拆分**——1647 行单体拆为 11 个模块（全部 <400 行），selftest 扩展生态回归。
 >
 > **v1.1.2 修复（CI 契约 + 假绿治理 + 可回滚）**：①`sense` 退出码恒为 1 的缺陷修复（lambda 元组返回被 `sys.exit` 当错误消息），所有子命令退出码契约 = 0，`sense --json` 真正输出机器可读 JSON；②占位补齐（create_missing_page/component）改标 `provisional`，**不计入确认修复、不算功能完善**，报告单列「待替换」，杜绝空壳页假绿；③`fix --auto` 语义落地——不加 `--auto` 只预演不落码；④新增 `rollback` 子命令一键回滚沙箱备份；⑤attempts key 去掉行号与 verify 多重集口径对齐；⑥开源副本内部术语净化 + `_check_docs.py` 增加可执行契约测试。
 
@@ -105,7 +107,19 @@ python "<技能目录>/scripts/pav.py" optimize --project <路径> --rounds 5 --
 | PAV-UI-006 | 页面 wxml 为空（白屏页面） |
 | PAV-F-007 | usingComponents 组件缺实现文件（渲染即报错，可自动补占位） |
 
-### ②.5 编码与文件过滤（v1.1.1，假红线治理）
+### ④ 生态分包扫描（v1.2.0，`--profile`）
+pav 不再只是「小程序专属」。默认 `--profile auto` 自动探测项目类型，只加载对应的专属扫描器，避免在 Python 项目里报「小程序问题」这类噪音：
+
+| 编码 | 适用生态 | 检测内容 | 级别 |
+|---|---|---|---|
+| PAV-W-001 | Web 前端 | 本地资源死链（`src`/`href` 指向不存在的本地文件） | 阻断 |
+| PAV-P-001 | Python 后端 | `print(...)` 调试残留 ≥3 行 | 提醒（L0 可自动清理） |
+| PAV-P-002 | Python 后端 | 裸 `except:` 吞异常 | 提醒（L2 只出方案） |
+
+`--profile` 可选值：`auto`（默认，自动探测）/ `wechat-miniprogram` / `web-frontend` / `python-backend` / `all`（全量加载）。
+`--exclude <目录>` 可多次指定目录级排除（如 `tests`、`fixtures`、第三方 vendor）。
+
+### ②.5 编码、豁免与文件过滤（v1.1.1 假红线治理 + v1.2.0 豁免）
 | 项目 | 规则 |
 |---|---|
 | 编码回读顺序 | `utf-8-sig → utf-8 → gbk → utf-16`；**必须先 utf-8-sig**，否则 BOM 会被 utf-8 "成功"解码并残留在字符串里，导致 JSON 误报语法错误 |
@@ -113,8 +127,10 @@ python "<技能目录>/scripts/pav.py" optimize --project <路径> --rounds 5 --
 | 兜底重试 | JSON 解析失败且文本以 BOM 开头 → 剥除后重试一次，仍失败才计入 PAV-F-001 |
 | 临时/锁文件跳过 | `~$*`、`.~*`、`#*`、`*.tmp/.temp/.bak/.orig/.swp/.swo/.crdownload/.partial`、`desktop.ini`、`thumbs.db`、`.ds_store` |
 | 目录跳过 | `.pav`、`node_modules`、`miniprogram_npm`、`.git`、`dist`、`unpackage`、`__pycache__`、`.idea`、`.vscode`、`__MACOSX` |
+| 行内豁免（v1.2.0） | 某行末尾加 `// pav:ignore` 或 `# pav:ignore`（也认 `pav:disable`、`pav:skip`），该行的扫描命中被剔除——用于 fixture / 第三方内嵌代码 / 有意为之的写法 |
+| 目录豁免（v1.2.0） | `--exclude <目录>` 可重复指定，整目录不进入扫描视野 |
 
-**原则**：只有产品代码进入扫描视野。对"构建工具/编辑器/系统产生的过渡产物"报缺陷，等于给自己制造噪音——一次假红线就会让整份报告的置信度打折。
+**原则**：只有产品代码进入扫描视野。对"构建工具/编辑器/系统产生的过渡产物"报缺陷，等于给自己制造噪音——一次假红线就会让整份报告的置信度打折；对"测试夹具/第三方代码"报缺陷同样如此，所以提供行内豁免与目录排除两条逃生通道。
 
 ### ③ 稳定性与可观测
 所有扫描结果落盘 `<项目>/.pav/`：sense.json / diagnose.json / evaluate.json / plan.json / fix-log.json / verify.json / backup/ / patches/ / 交接报告.md / 校验报告.md。**没有可观测性的闭环在出问题时无法定位是判断错了还是输入信号脏了。**
@@ -189,6 +205,8 @@ python "<技能目录>/scripts/pav.py" optimize --project D:/项目路径
 # 单阶段
 python "<技能目录>/scripts/pav.py" sense    --project D:/项目路径              # 退出码恒为 0，CI 可直连
 python "<技能目录>/scripts/pav.py" sense    --project D:/项目路径 --json       # 机器可读 JSON（P1-7）
+python "<技能目录>/scripts/pav.py" sense    --project D:/项目路径 --profile web-frontend   # 生态分包（v1.2.0/A1）
+python "<技能目录>/scripts/pav.py" sense    --project D:/项目路径 --exclude tests --exclude vendor  # 目录豁免（v1.2.0/A3）
 python "<技能目录>/scripts/pav.py" diagnose --project D:/项目路径
 python "<技能目录>/scripts/pav.py" evaluate --project D:/项目路径
 python "<技能目录>/scripts/pav.py" plan     --project D:/项目路径 --out 改进优化方案.md
@@ -223,7 +241,7 @@ python "<技能目录>/scripts/pav.py" selftest
 ## 6. 能力边界（诚实声明）
 
 1. **静态扫描 ≠ 运行时测试**。pav 覆盖“静态可判定”问题（死链、缺失文件、拼写、密钥、热点、破图、加载框卡死）；交互流程、网络异常、真机表现必须靠人工手测/真机预览补盲区。
-2. **微信小程序生态规则更新快**（如基础库 API 变动），wx API 白名单为高频子集，拼写检查对白名单外 API 沉默是正常降级，不是漏报。
+2. **各生态规则更新快、白名单为高频子集**（如微信基础库 API 变动），wx API 拼写检查对白名单外 API 沉默是正常降级，不是漏报；Web/Python 扫描器同样只覆盖高频可判定模式，不做完整语义分析。
 3. 修复上限 3 次、断言类 L3 禁改、证据匹配守卫为硬约束，任何使用者不得要求绕过。
 4. 本技能为本地文件 + Python CLI，无 HTTP 服务/云端 API；MIT 授权自用与内网复用，禁止公开 SaaS 化。
 5. 所有报告附带生成时间戳；`.pav/` 目录是工具状态与备份，**不要手动删除**（除非确认要丢弃全部修复历史）。

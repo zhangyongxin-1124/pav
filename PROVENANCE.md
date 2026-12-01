@@ -8,10 +8,10 @@
 
 | 文件 | 来源 | 说明 |
 |---|---|---|
-| `scripts/pav.py` | 原创 | 六阶段闭环引擎：扫描器、权限分级、沙箱备份、回归证据匹配、十轮优化模式，全部为本项目自行实现的标准库代码（仅用 `os / re / json / shutil / argparse / difflib / zipfile` 等 Python 标准库） |
+| `scripts/pav.py`（薄入口）+ `pav_common` / `pav_scanners` / `pav_scanners_wx` / `pav_scanners_webpy` / `pav_fixers` / `pav_reporters` / `pav_commands` / `pav_engine` / `pav_cli` / `pav_selftest` | 原创 | 六阶段闭环引擎（v1.2.0 模块化拆分为 11 个模块）：扫描器、权限分级、沙箱备份、回归证据匹配、十轮优化模式，全部为本项目自行实现的标准库代码（仅用 `os / re / json / shutil / argparse / difflib / zipfile` 等 Python 标准库） |
 | `SKILL.md` | 原创 | 方法论与使用文档 |
 | `references/fix-permission-matrix.md` | 原创 | L0–L3 修复权限分级表 |
-| `references/issue-codes.md` | 原创 | 问题编码注册表（PAV-F/UI/S/U/M/X） |
+| `references/issue-codes.md` | 原创 | 问题编码注册表（PAV-F/UI/W/P/S/U/M/X） |
 | `templates/*.md` | 原创 | 报告章节验收标准与交接报告格式 |
 | `README.md` / `README_EN.md` / `使用说明.txt` | 原创 | 中英文说明 |
 | `scripts/package.py` / `_check_docs.py` | 原创 | 打包与版本一致性校验 |

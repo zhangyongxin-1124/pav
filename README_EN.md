@@ -2,7 +2,7 @@
 
 > Give it a project path; get back an evidence-backed verification report, permission-tiered repairs, and a regression-verified closed loop.
 
-A zero-dependency Python CLI (Python 3.8+) designed to be driven by an AI agent or run by hand in a terminal. Built for WeChat Mini Programs and web frontends, and usable on any JS/TS/HTML/CSS project tree.
+A zero-dependency Python CLI (Python 3.8+) designed to be driven by an AI agent or run by hand in a terminal. Built for WeChat Mini Programs, web frontends and Python backends — the project type is auto-detected via `--profile`, and usable on any JS/TS/HTML/CSS/Python project tree.
 
 ## The problem it solves
 
@@ -49,6 +49,21 @@ Additional limits: max **3** attempts per issue, then a handover report stating 
 - **UI completeness**: broken image paths, `<image>` without `src`, `showLoading` without `hideLoading`, `wx.request` without failure callback, empty page styles, white-screen pages, runaway `!important`.
 - **Security and portability**: hardcoded secrets, plain `http://` endpoints, hardcoded localhost addresses (a local pass is not a production pass).
 - **Maintainability**: oversized files and high-complexity functions (change hotspots), cross-file duplication, loose equality.
+- **Ecosystem (v1.2.0, loaded by `--profile`)**: broken local-resource links in web frontends (`PAV-W-001`), `print()` debug leftovers (`PAV-P-001`) and bare `except:` (`PAV-P-002`) in Python backends.
+
+## Ecosystem profiles, ignore markers, and exclusions (v1.2.0)
+
+pav no longer treats every project as a mini program. `--profile auto` (the default) detects the project type and loads only the relevant scanners:
+
+```bash
+python scripts/pav.py sense --project /path/to/app --profile web-frontend
+python scripts/pav.py sense --project /path/to/app --profile python-backend
+python scripts/pav.py sense --project /path/to/app --profile all
+```
+
+Supported profiles: `auto` · `wechat-miniprogram` · `web-frontend` · `python-backend` · `all`.
+
+Two escape hatches reduce false positives: append `// pav:ignore` (or `# pav:ignore` / `pav:disable` / `pav:skip`) to a line to suppress its scan hit, or pass `--exclude <dir>` (repeatable) to skip whole directories such as test fixtures or vendored code.
 
 ## Encoding, filtering, and honest fixes (v1.1.2)
 
@@ -66,6 +81,7 @@ python pav/scripts/pav.py optimize --project D:/my-miniprogram
 
 # or stage by stage
 python pav/scripts/pav.py sense --project D:/my-miniprogram
+python pav/scripts/pav.py sense --project D:/my-webapp --profile web-frontend
 python pav/scripts/pav.py plan  --project D:/my-miniprogram --out 改进优化方案.md
 python pav/scripts/pav.py verify --project D:/my-miniprogram
 ```
@@ -82,10 +98,9 @@ python pav/scripts/pav.py selftest
 2. **Rules are heuristic.** A typo suggestion is an approximation, not a compiler: L0 typo fixes require a similarity threshold and are still meant to be reviewed.
 3. **The tool never claims success on unverifiable changes.** If the evidence isn't there, the issue stays open.
 
-## License
-
 ## Changelog
 
+- **v1.2.0** — Ecosystem expansion + safer repairs + modularization: `--profile` profiles (wechat-miniprogram / web-frontend / python-backend / auto), new `PAV-W-001` / `PAV-P-001` / `PAV-P-002` scanners, evaluate history signals (recurring issues / success rate / escaped issues), inline `pav:ignore` + `--exclude`, line-precise `fix_typo` and http→https HEAD-probe downgrade, 1647-line monolith split into 11 modules.
 - **v1.1.2** — CI exit-code contract fixed (all subcommands exit 0), `sense --json` emits machine-readable JSON, placeholder auto-fills marked `provisional` (excluded from confirmed fixes), `fix` is dry-run without `--auto`, new `rollback` command, attempt keys aligned with verify, OSS-term purification and executable doc contract tests.
 - **v1.1.1** — False-red-line cleanup (BOM-first decoding, temp/lock file filtering, `ctx["errors"]` unpack fix).
 - **v1.1.0** — 10-round deep optimization, UI completeness checks, medium-risk whitelist.
